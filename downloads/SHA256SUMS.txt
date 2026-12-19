@@ -1,0 +1,1 @@
+b6637065ae6d688474ba03d8130ba06240df4df195b7aa9a55f4f965b693f624  downloads/Clockwise-Pacman-Lot8-Firmware-ESP32-Interface-Locale.zip

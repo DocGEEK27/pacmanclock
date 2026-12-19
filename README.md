@@ -1,63 +1,37 @@
-# 🟡 Pac-Man Clockface – Custom Version with 3 Ghosts  
-### For Clockwise (ESP32 + RGB HUB75 LED Matrix)
+# Pac-Man Clock for Clockwise
 
-This project is a customized version of the *Pac-Man* clockface for the **Clockwise** LED matrix clock.  
-It adds **three animated ghosts** that follow Pac-Man in real time, while keeping all original behaviors intact:
+**Lot 8** · Classic DOIT ESP32 DEVKIT V1 (4 MB) · 64 × 64 HUB75 RGB matrix.
 
-- Pac-Man pathfinding using **BFS**
-- Food and super-food logic
-- Smooth animation (mouth open/close)
-- Invincibility mode
-- Full time and date display
+- [Firmware ZIP and flashing instructions](downloads/Clockwise-Pacman-Lot8-Firmware-ESP32-Interface-Locale.zip)
+- [ZIP checksum](downloads/SHA256SUMS.txt)
+- [PlatformIO project](clockwise/firmware/) · [Flashing instructions in French](clockwise/LIRE-MOI-LOT8.txt) · [Regression tests](clockwise/tests-pacman/)
 
-The result: a living, retro, arcade-inspired animated clock.
+## Français
 
----
+Cadran Pac-Man pour Clockwise 1.4.3. Ce paquet est cumulatif : il n'est pas nécessaire de flasher les lots précédents.
 
-## 🎨 Visual Overview
+- Quatre fantômes aux comportements distincts, tunnel latéral, retour des yeux à la cage et animation de capture de Pac-Man.
+- Heure centrée, date et année sous la cage. Choix 12/24 h (avec AM/PM) et JJ/MM ou MM/JJ depuis la page de réglages.
+- Interface locale avec thèmes Sombre, Clair et Système, sans polices ni styles externes. Le réseau local reste nécessaire. La synchronisation horaire exige un serveur NTP joignable, qui peut être local.
 
-Three ghosts appear behind Pac-Man, evenly spaced, mimicking the iconic arcade style:
+**Vérification :** compilation ESP32, intégrité des binaires et tests du cadran et de la page réussis. L'essai sur la matrice physique reste à faire. Pour une carte dont le partitionnement est inconnu, lire les instructions avant de flasher.
 
-- 👻 **Red**
-- 🌸 **Pink/Magenta**
-- 💎 **Cyan**
+## English
 
-Each ghost is rendered as a 5×5 pixel sprite integrated directly into the Clockwise rendering engine.
+This cumulative build includes four ghosts with different behaviors, a wraparound tunnel and arcade-style capture animations. It centers the time, displays the date and year, and supports day/month or month/day and 12/24-hour time.
+The local settings page offers dark, light and system themes without remote fonts or styles. A local network is still required. Time sync still needs a reachable NTP server, which may be on that network.
 
----
+The ESP32 build and image checks passed, and the settings page was tested against simulated local responses. The physical LED matrix has not yet been tested.
 
-## 📂 Project Structure
+## Build
 
+Open `clockwise/firmware` in PlatformIO. Target: `esp32dev`; firmware name: `PacmanClock_lot8`.
 
+```powershell
+$env:FW_NAME = "PacmanClock_lot8"
+pio run -d clockwise/firmware -e esp32dev
+```
 
+## Credits
 
-# 🟡 Pac-Man Clockface – Version Personnalisée avec 3 Fantômes  
-### Pour Clockwise (ESP32 + Matrice RGB HUB75)
-
-Ce projet est une version améliorée du clockface *Pac-Man* pour l’horloge connectée **Clockwise**.  
-Il ajoute **trois fantômes animés** qui suivent Pac-Man en temps réel, tout en laissant intactes les fonctionnalités originales :
-
-- Déplacements intelligents de Pac-Man via **BFS**
-- Gestion de la nourriture et super nourriture
-- Animation fluide (bouche ouverte/fermée)
-- Effet d’invincibilité
-- Affichage complet de l’heure et de la date
-
-Le résultat : une horloge vivante, rétro, et hypnotisante.
-
----
-
-## 🎨 Aperçu Visuel
-
-Les fantômes apparaissent derrière Pac-Man, espacés régulièrement, comme une petite procession arcade :
-
-- 👻 **Rouge**
-- 🌸 **Rose/Violet**
-- 💎 **Cyan**
-
-Chaque fantôme est un sprite pixel-art 5×5 intégré au moteur d'affichage Clockwise.
-
----
-
-## 📂 Structure du projet
-
+Clockwise by [Jonathas (jnthas)](https://github.com/jnthas/clockwise), based on the [original Pac-Man clockface](https://github.com/jnthas/cw-cf-0x05). The author [agreed to sharing this modified version](https://github.com/jnthas/cw-cf-0x05/issues/11#issuecomment-7874467328). The upstream [Clockwise license](clockwise/LICENSE) and notices are preserved. No new license is asserted for third-party graphics.

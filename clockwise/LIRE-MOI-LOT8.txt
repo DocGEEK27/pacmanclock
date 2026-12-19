@@ -1,0 +1,31 @@
+PAC-MAN CLOCK — LOT 8 — RÉGLAGES LOCAUX
+Cible : ESP32 classique DOIT ESP32 DEVKIT V1 (PlatformIO esp32dev, 4 Mo),
+matrice HUB75 64 × 64 et configuration Clockwise des lots précédents.
+Ne pas flasher sur un ESP32-S3, un ESP32-C3 ni une autre configuration.
+
+Ce paquet est cumulatif : pas besoin d'installer les lots 5, 6 ou 7.
+Si ton ESP32 utilise déjà le même partitionnement Clockwise,
+il suffit de flasher firmware.bin à 0x10000, sans effacement complet.
+Si le partitionnement est inconnu, vérifie la cible et la disposition
+avant de flasher, ou utilise l'installation complète sur la même cible :
+  bootloader.bin  0x1000
+  partitions.bin  0x8000
+  boot_app0.bin    0xe000
+  firmware.bin    0x10000
+Conserve le lot précédent et tes réglages. Vérifie le port COM.
+
+Utilisation : ouvre l'adresse locale de l'horloge depuis le même réseau.
+Le thème Sombre / Clair / Système est propre au navigateur ; il ne touche
+pas à la matrice. Styles et polices système sans téléchargement externe.
+L'aperçu se base sur l'heure du navigateur et n'écrit pas sur la matrice.
+Le format 12/24 h et l'ordre jour/mois s'appliquent sans redémarrage.
+Le mode 12 h affiche AM ou PM dans le mur bleu, au-dessus de l'heure.
+Pour la luminosité manuelle, le fuseau et les réglages avancés, la page
+indique quand un redémarrage est nécessaire. Le thème s'applique de suite.
+
+Sans Internet, les réglages restent accessibles si le réseau local fonctionne.
+La synchronisation horaire après une coupure d'alimentation dépend toujours
+du serveur NTP configuré (un serveur NTP local peut remplacer le serveur public).
+Aucune mise à jour n'a été effectuée sur le matériel et il n'y a pas de simulateur.
+
+Sources : ouvrir clockwise/firmware, cible PlatformIO esp32dev, FW_NAME=PacmanClock_lot8.
