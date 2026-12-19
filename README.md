@@ -6,6 +6,16 @@
 - [ZIP checksum](downloads/SHA256SUMS.txt)
 - [PlatformIO project](clockwise/firmware/) · [Flashing instructions in French](clockwise/LIRE-MOI-LOT8.txt) · [Regression tests](clockwise/tests-pacman/)
 
+## Captures · Screenshots
+
+<img src="docs/images/cadran-lot8.png" alt="Cadran Pac-Man 64 × 64 : quatre fantômes, heure 22 h 55, date 19/12 et année 2026" width="420">
+
+*Cadran 64 × 64 rendu par le code du lot 8, agrandi sans lissage. / 64 × 64 frame rendered by the lot 8 clockface code and scaled without smoothing.*
+
+<img src="docs/images/reglages-sombres-lot8.png" alt="Page locale de l’horloge en mode sombre avec réglages d’affichage et aperçu de l’heure" width="740">
+
+*Page embarquée en mode sombre, capturée dans Chromium avec des valeurs de démonstration. / Embedded dark settings page captured in Chromium with demo values.*
+
 ## Français
 
 Cadran Pac-Man pour Clockwise 1.4.3. Ce paquet est cumulatif : il n'est pas nécessaire de flasher les lots précédents.
