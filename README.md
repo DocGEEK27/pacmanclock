@@ -1,63 +1,26 @@
-# 🟡 Pac-Man Clockface – Custom Version with 3 Ghosts  
-### For Clockwise (ESP32 + RGB HUB75 LED Matrix)
+# Pac-Man Clock for Clockwise · 4 fantômes / 4 ghosts
 
-This project is a customized version of the *Pac-Man* clockface for the **Clockwise** LED matrix clock.  
-It adds **three animated ghosts** that follow Pac-Man in real time, while keeping all original behaviors intact:
+**V15 · ESP32 Trinity · Matrice RGB HUB75 64 × 64**
 
-- Pac-Man pathfinding using **BFS**
-- Food and super-food logic
-- Smooth animation (mouth open/close)
-- Invincibility mode
-- Full time and date display
+[Code source et état des tests de la v15](https://github.com/DocGEEK27/pacmanclock/tree/v15-trinity)
 
-The result: a living, retro, arcade-inspired animated clock.
+## Aperçu visuel / Visual overview
 
----
+<img src="docs/images/cadran-v15-4-fantomes.png" alt="Cadran Pac-Man v15 : Blinky rouge, Pinky rose, Inky cyan et Clyde orange" width="420">
 
-## 🎨 Visual Overview
+*Rendu du cadran v15, pas une photo de la matrice. / V15 clockface render, not a photo of the LED panel.*
 
-Three ghosts appear behind Pac-Man, evenly spaced, mimicking the iconic arcade style:
+| Fantôme / Ghost | Couleur / Color |
+| --- | --- |
+| **Blinky** | Rouge / Red |
+| **Pinky** | Rose / Pink |
+| **Inky** | Cyan |
+| **Clyde** | Orange |
 
-- 👻 **Red**
-- 🌸 **Pink/Magenta**
-- 💎 **Cyan**
+Après une capture, Pac-Man réapparaît ailleurs dans la même manche. La dernière pastille déclenche un bref flash et une nouvelle manche. L’heure, la date et l’année s’affichent au centre du cadran.
 
-Each ghost is rendered as a 5×5 pixel sprite integrated directly into the Clockwise rendering engine.
+After a capture, Pac-Man respawns in the same round. The final pellet triggers a brief flash and starts a new round. The clockface displays the time, date and year.
 
----
+## Crédits / Credits
 
-## 📂 Project Structure
-
-
-
-
-# 🟡 Pac-Man Clockface – Version Personnalisée avec 3 Fantômes  
-### Pour Clockwise (ESP32 + Matrice RGB HUB75)
-
-Ce projet est une version améliorée du clockface *Pac-Man* pour l’horloge connectée **Clockwise**.  
-Il ajoute **trois fantômes animés** qui suivent Pac-Man en temps réel, tout en laissant intactes les fonctionnalités originales :
-
-- Déplacements intelligents de Pac-Man via **BFS**
-- Gestion de la nourriture et super nourriture
-- Animation fluide (bouche ouverte/fermée)
-- Effet d’invincibilité
-- Affichage complet de l’heure et de la date
-
-Le résultat : une horloge vivante, rétro, et hypnotisante.
-
----
-
-## 🎨 Aperçu Visuel
-
-Les fantômes apparaissent derrière Pac-Man, espacés régulièrement, comme une petite procession arcade :
-
-- 👻 **Rouge**
-- 🌸 **Rose/Violet**
-- 💎 **Cyan**
-
-Chaque fantôme est un sprite pixel-art 5×5 intégré au moteur d'affichage Clockwise.
-
----
-
-## 📂 Structure du projet
-
+Basé sur [Clockwise](https://github.com/jnthas/clockwise) et le [cadran Pac-Man original](https://github.com/jnthas/cw-cf-0x05) de Jonathas. / Based on Jonathas’s Clockwise and original Pac-Man clockface.
