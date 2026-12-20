@@ -5,6 +5,7 @@
 #include <ezTime.h>
 #include "StatusController.h"
 #include "SettingsWebPage.h"
+#include "CWAutoUpdate.h"
 
 #ifndef CLOCKFACE_NAME
   #define CLOCKFACE_NAME "UNKNOWN"
@@ -47,7 +48,9 @@ struct ClockwiseWebServer
     {
       StatusController::getInstance()->blink_led(100, 1);
 
-      while (client.connected())
+      const uint32_t requestStarted=millis();
+      httpBuffer="";
+      while (client.connected() && millis()-requestStarted<1500 && httpBuffer.length()<512)
       {
         if (client.available())
         {
@@ -76,8 +79,11 @@ struct ClockwiseWebServer
             httpBuffer = "";
             break;
           }
+        } else {
+          delay(1);
         }
       }
+      httpBuffer="";
       delay(1);
       client.stop();
     }
@@ -108,6 +114,69 @@ struct ClockwiseWebServer
     return output;
   }
 
+  static void otaReply(WiFiClient& client,const char* status,const char* message) {
+    client.printf("HTTP/1.0 %s\r\nContent-Type: text/plain; charset=utf-8\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n%s", status, message);
+  }
+
+  void uploadFirmware(WiFiClient& client,int automatic=-1) {
+    if (!cwota::enabled()) { otaReply(client,"503 Service Unavailable","Cle de publication absente");return; }
+    String host,origin,marker,contentType;
+    uint32_t size=0;
+    bool contentLengthSeen=false;
+    const uint32_t start=millis();
+    for (unsigned line=0;line<32;++line) {
+      String h;
+      uint8_t c=0;
+      do {
+        if (h.length()>=320 || millis()-start>=5000 || !cwota::exact(client,&c,1,start)) {
+          otaReply(client,"400 Bad Request","En-tetes incomplets");return;
+        }
+        if (c!='\r' && c!='\n') h+=static_cast<char>(c);
+      } while(c!='\n');
+      if (!h.length()) {
+        if (!host.length() || origin!=String("http://")+host || marker!="1"
+            || (automatic<0 && (!contentLengthSeen || contentType!="application/octet-stream"))
+            || (automatic>=0 && size!=0)) {
+          otaReply(client,"403 Forbidden","Requete de mise a jour refusee");return;
+        }
+        if(automatic>=0) {
+          if(cwauto::set(automatic==1)) otaReply(client,"200 OK","Reglage enregistre.");
+          else otaReply(client,"503 Service Unavailable","Canal automatique indisponible.");
+          return;
+        }
+        switch (cwota::receive(client,size)) {
+          case cwota::Result::Success:
+            otaReply(client,"202 Accepted","Firmware verifie. Redemarrage en cours.");
+            force_restart=true;return;
+          case cwota::Result::Invalid: otaReply(client,"422 Unprocessable Content","Paquet, version ou signature invalide");return;
+          case cwota::Result::Transport: otaReply(client,"408 Request Timeout","Transfert incomplet. Ancienne version conservee.");return;
+          case cwota::Result::Pending: otaReply(client,"409 Conflict","Demarrage precedent encore en verification");return;
+          default: otaReply(client,"500 Internal Server Error","Ecriture non validee");return;
+        }
+      }
+      const int colon=h.indexOf(':');
+      if(colon<1) { otaReply(client,"400 Bad Request","En-tete invalide");return; }
+      String key=h.substring(0,colon),value=h.substring(colon+1);
+      key.toLowerCase();value.trim();
+      if(key=="host") host=value;
+      else if(key=="origin") origin=value;
+      else if(key=="x-pacman-update") marker=value;
+      else if(key=="content-type") contentType=value;
+      else if(key=="transfer-encoding") { otaReply(client,"400 Bad Request","Taille du paquet requise");return; }
+      else if(key=="content-length") {
+        if(contentLengthSeen || !value.length() || value.length()>7) {
+          otaReply(client,"400 Bad Request","Taille invalide");return;
+        }
+        for(unsigned j=0;j<value.length();++j) {
+          if(value[j]<'0' || value[j]>'9') { otaReply(client,"400 Bad Request","Taille invalide");return; }
+          size=size*10+unsigned(value[j]-'0');
+        }
+        contentLengthSeen=true;
+      }
+    }
+    otaReply(client,"431 Request Header Fields Too Large","Trop d'en-tetes");
+  }
+
   void processRequest(WiFiClient client, String method, String path, String key, String value)
   {
     if (method == "GET" && path == "/") {
@@ -116,6 +185,14 @@ struct ClockwiseWebServer
       client.println("Cache-Control: no-store");
       client.println();
       client.println(SETTINGS_PAGE);
+    } else if (method == "GET" && path == "/firmware/status") {
+      client.printf("HTTP/1.0 200 OK\r\nContent-Type: text/plain; charset=utf-8\r\nCache-Control: no-store\r\nX-Pacman-Release: %lu\r\nX-Pacman-Image: %s\r\nConnection: close\r\n\r\n%s",
+                   static_cast<unsigned long>(CW_RELEASE_NUMBER),cwota::releaseMarker,!cwota::enabled()?"disabled":
+                   cwauto::available()?(cwauto::get()?"auto-on":"auto-off"):"enabled");
+    } else if (method == "POST" && path == "/firmware") {
+      uploadFirmware(client);
+    } else if (method == "POST" && path == "/firmware/auto" && key=="enabled" && (value=="0" || value=="1")) {
+      uploadFirmware(client,value=="1"?1:0);
     } else if (method == "GET" && path == "/get") {
       getCurrentSettings(client);
     } else if (method == "GET" && path == "/read") {

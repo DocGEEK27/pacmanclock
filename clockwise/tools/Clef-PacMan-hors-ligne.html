@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="fr"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Clé de publication Pac-Man</title>
+<style>
+:root{color-scheme:dark;font:17px/1.5 system-ui;background:#101827;color:#eee}body{max-width:660px;margin:2.5rem auto;padding:0 1rem}section{border:1px solid #485b79;border-radius:12px;padding:1rem;margin:1rem 0}button,input{font:inherit;margin:.35rem 0}button{padding:.35rem .7rem}label{display:block}h2{font-size:1.2rem}#status{white-space:pre-wrap}code{color:#ffe27b}
+</style>
+<h1>Clé de publication Pac-Man</h1>
+<p>Tout reste dans ce navigateur. Aucun fichier ni mot de passe n’est envoyé sur Internet.</p>
+<label>Mot de passe de la clé <input id="pass" type="password" minlength="12" autocomplete="off"></label>
+<section><h2>1. Créer la clé une seule fois</h2>
+<p>Garde <code>PacMan-cle-privee-chiffree.json</code> et son mot de passe pour toi. Seul <code>PacMan-cle-publique.pem</code> peut être partagé avec EVA.</p>
+<button id="generate">Créer la paire de clés</button><br>
+<button id="secret" disabled>Télécharger la clé privée chiffrée</button>
+<button id="public" disabled>Télécharger la clé publique</button></section>
+<section><h2>2. Signer un futur firmware</h2>
+<p>La version est lue dans le fichier compilé. Utilise uniquement un <code>firmware.bin</code> construit pour ce projet.</p>
+<label>Clé privée chiffrée <input id="keyfile" type="file" accept=".json"></label>
+<label>Firmware <input id="fw" type="file" accept=".bin"></label>
+<button id="sign">Créer le paquet signé .cwota</button></section>
+<p id="status" role="status" aria-live="polite"></p>
+<script>
+"use strict";
+const $=id=>document.getElementById(id);
+const bytes=s=>new TextEncoder().encode(s);
+const b64=b=>btoa(String.fromCharCode(...new Uint8Array(b)));
+const unb64=s=>Uint8Array.from(atob(s),x=>x.charCodeAt(0));
+function concat(...sets) {
+ const result=new Uint8Array(sets.reduce((n,b)=>n+b.length,0));
+ let at=0;for(const b of sets){result.set(b,at);at+=b.length;}return result;
+}
+function download(name,data,type) {
+ const a=document.createElement('a'),url=URL.createObjectURL(new Blob([data],{type}));
+ a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),2000);
+}
+function getPassword() {
+ if(!globalThis.crypto?.subtle)throw new Error('Ouvre ce fichier localement dans Edge ou Chrome.');
+ const value=$('pass').value;
+ if(value.length<12)throw new Error('Choisis un mot de passe d’au moins 12 caractères.');
+ return value;
+}
+async function derive(password,salt){
+ const base=await crypto.subtle.importKey('raw',bytes(password),'PBKDF2',false,['deriveKey']);
+ return crypto.subtle.deriveKey({name:'PBKDF2',salt,iterations:600000,hash:'SHA-256'},base,
+                               {name:'AES-GCM',length:256},false,['encrypt','decrypt']);
+}
+function derSignature(raw) {
+ if(raw.length!==64)throw new Error('Signature inattendue.');
+ const integer=octets=>{
+  let start=0;while(start<octets.length-1 && octets[start]===0)start++;
+  let value=octets.slice(start);
+  if(value[0]&0x80)value=concat(Uint8Array.of(0),value);
+  return concat(Uint8Array.of(2,value.length),value);
+ };
+ const a=integer(raw.slice(0,32)),b=integer(raw.slice(32));
+ return concat(Uint8Array.of(0x30,a.length+b.length),a,b);
+}
+function firmwareVersion(data) {
+ if(!data.length||data[0]!==0xe9||data.length>0x140000)throw new Error('Image ESP32 invalide ou trop grande.');
+ const text=new TextDecoder('latin1').decode(data);
+ const matches=[...new Set([...text.matchAll(/PCW1-RELEASE=([0-9]{1,10})\x00/g)].map(m=>m[1]))];
+ if(matches.length!==1||Number(matches[0])<1||Number(matches[0])>0xffffffff)throw new Error('Version Pac-Man absente ou ambiguë.');
+ return Number(matches[0]);
+}
+async function signFirmware(binary,key){
+ const version=firmwareVersion(binary),manifest=new Uint8Array(44);
+ const view=new DataView(manifest.buffer);
+ manifest.set(bytes('PCW1'));view.setUint32(4,version,true);view.setUint32(8,binary.length,true);
+ manifest.set(new Uint8Array(await crypto.subtle.digest('SHA-256',binary)),12);
+ const signature=derSignature(new Uint8Array(await crypto.subtle.sign({name:'ECDSA',hash:'SHA-256'},key,manifest)));
+ return {version,result:concat(manifest,Uint8Array.of(signature.length,0),signature,binary)};
+}
+let publicPem,encrypted;
+async function execute(button,fn){
+ button.disabled=true;$('status').textContent='En cours…';
+ try { $('status').textContent=await fn(); }
+ catch(error){ $('status').textContent=error.message||'Opération impossible.'; }
+ finally { $('pass').value='';button.disabled=false; }
+}
+$('generate').onclick=()=>execute($('generate'),async()=>{
+ if(encrypted&&!confirm('Créer une autre clé ? Les horloges équipées de l’ancienne ne lui feront pas confiance.'))return 'Clé précédente conservée.';
+ const password=getPassword();
+ const keys=await crypto.subtle.generateKey({name:'ECDSA',namedCurve:'P-256'},true,['sign','verify']);
+ const spki=await crypto.subtle.exportKey('spki',keys.publicKey), pkcs=await crypto.subtle.exportKey('pkcs8',keys.privateKey);
+ const salt=crypto.getRandomValues(new Uint8Array(16)),iv=crypto.getRandomValues(new Uint8Array(12));
+ const key=await derive(password,salt);
+ const cipher=await crypto.subtle.encrypt({name:'AES-GCM',iv},key,pkcs);
+ new Uint8Array(pkcs).fill(0);
+ encrypted=JSON.stringify({format:'pacman-p256-1',salt:b64(salt),iv:b64(iv),cipher:b64(cipher)},null,2);
+ publicPem='-----BEGIN PUBLIC KEY-----\n'+b64(spki).match(/.{1,64}/g).join('\n')+'\n-----END PUBLIC KEY-----\n';
+ $('secret').disabled=$('public').disabled=false;
+ return 'Télécharge les deux fichiers avant de fermer cette page. Envoie seulement la clé publique.';
+});
+$('secret').onclick=()=>download('PacMan-cle-privee-chiffree.json',encrypted,'application/json');
+$('public').onclick=()=>download('PacMan-cle-publique.pem',publicPem,'text/plain');
+$('sign').onclick=()=>execute($('sign'),async()=>{
+ const password=getPassword(),keyFile=$('keyfile').files[0],file=$('fw').files[0];
+ if(!keyFile||!file||keyFile.size>8192||file.size>0x140000)throw new Error('Choisis la clé privée chiffrée et un firmware valide.');
+ const sealed=JSON.parse(await keyFile.text());
+ if(sealed.format!=='pacman-p256-1')throw new Error('Format de clé inconnu.');
+ const salt=unb64(sealed.salt),iv=unb64(sealed.iv),cipher=unb64(sealed.cipher);
+ if(salt.length!==16||iv.length!==12||cipher.length>512)throw new Error('Fichier de clé invalide.');
+ let decrypted;
+ try{decrypted=await crypto.subtle.decrypt({name:'AES-GCM',iv},await derive(password,salt),cipher);}
+ catch(_){throw new Error('Mot de passe incorrect ou fichier illisible.');}
+ let signingKey;
+ try{signingKey=await crypto.subtle.importKey('pkcs8',decrypted,{name:'ECDSA',namedCurve:'P-256'},false,['sign']);}
+ finally{new Uint8Array(decrypted).fill(0);}
+ const pkg=await signFirmware(new Uint8Array(await file.arrayBuffer()),signingKey);
+ download('PacMan-Trinity-v'+pkg.version+'.cwota',pkg.result,'application/octet-stream');
+ return 'Paquet signé créé pour la version '+pkg.version+'.';
+});
+</script></html>

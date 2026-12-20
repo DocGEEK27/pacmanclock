@@ -1,4 +1,6 @@
 #include <Arduino.h>
+#include <esp_ota_ops.h>
+#include <esp_timer.h>
 #include <ESP32-HUB75-MatrixPanel-I2S-DMA.h>
 
 // Clockface
@@ -21,6 +23,40 @@ Clockface *clockface;
 
 WiFiController wifi;
 CWDateTime cwDateTime;
+
+// Do not accept an OTA image in Arduino init, before the clock actually runs.
+extern "C" bool verifyRollbackLater() { return true; }
+static esp_timer_handle_t otaTrialTimer=nullptr;
+static bool otaTrial=false;
+static bool matrixReady=false;
+static uint32_t firstHealthyAt=0;
+
+static void startOtaTrial() {
+  esp_ota_img_states_t state;
+  const auto* part=esp_ota_get_running_partition();
+  if (!part || esp_ota_get_state_partition(part,&state)!=ESP_OK || state!=ESP_OTA_IMG_PENDING_VERIFY)
+    return;
+  otaTrial=true;
+  const esp_timer_create_args_t args={[](void*) {
+    if (esp_ota_check_rollback_is_possible()) esp_ota_mark_app_invalid_rollback_and_reboot();
+  },nullptr,ESP_TIMER_TASK,"ota_trial",false};
+  if (esp_timer_create(&args,&otaTrialTimer)==ESP_OK)
+    esp_timer_start_once(otaTrialTimer,120000000);
+}
+
+static void confirmOtaTrial() {
+  if (!otaTrial || !matrixReady || !wifi.isConnected()) return;
+  if (!firstHealthyAt) firstHealthyAt=millis();
+  if (millis()-firstHealthyAt<5000) return;
+  if (esp_ota_mark_app_valid_cancel_rollback()==ESP_OK) {
+    otaTrial=false;
+    if(otaTrialTimer) {
+      esp_timer_stop(otaTrialTimer);
+      esp_timer_delete(otaTrialTimer);
+      otaTrialTimer=nullptr;
+    }
+  }
+}
 
 bool autoBrightEnabled;
 long autoBrightMillis = 0;
@@ -74,7 +110,7 @@ void displaySetup(bool swapBlueGreen, bool swapBlueRed, uint8_t displayBright, u
 
   // Display Setup
   dma_display = new MatrixPanel_I2S_DMA(mxconfig);
-  dma_display->begin();
+  matrixReady=dma_display->begin();
   dma_display->setBrightness8(displayBright);
   dma_display->clearScreen();
   dma_display->setRotation(displayRotation);
@@ -111,6 +147,7 @@ void automaticBrightControl()
 void setup()
 {
   Serial.begin(115200);
+  startOtaTrial();
   pinMode(ESP32_LED_BUILTIN, OUTPUT);
 
   StatusController::getInstance()->blink_led(5, 100);
@@ -156,7 +193,9 @@ void loop()
   if (wifi.connectionSucessfulOnce)
   {
     clockface->update();
+    confirmOtaTrial();
   }
 
   automaticBrightControl();
+  if (!otaTrial) cwauto::tick();
 }

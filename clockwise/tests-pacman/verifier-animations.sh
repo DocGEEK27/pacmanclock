@@ -11,4 +11,7 @@ test -f "$gfx/gfxfont.h" || { echo "Compiler une fois dans PlatformIO, ou defini
  tests-pacman/test_animations.cpp "$lib/cw-cf-0x05/"{Clockface.cpp,ghost.cpp,pacman.cpp} \
  "$lib/cw-gfx-engine/Locator.cpp" -o "$tmp/animations"
 "$tmp/animations"
-"$tmp/animations" stats
+for period in 75 82 100 125; do
+  echo "Simulation 30 minutes, pas de $period ms"
+  "$tmp/animations" stats "$period"
+done

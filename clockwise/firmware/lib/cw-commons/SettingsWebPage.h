@@ -75,6 +75,13 @@ fieldset{border:0;padding:0;margin:0;min-width:0} input[type=number]{min-width:0
 <p id="restartHint" class="warning" hidden>Des réglages enregistrés prendront effet après redémarrage.</p>
 <button id="restart" class="secondary" type="button" disabled>Redémarrer l’horloge</button>
 </section>
+<section class="box" id="firmwareUpdate" hidden><h2>Mise à jour du firmware</h2>
+<p>Choisis un paquet signé pour l’horloge Pac-Man ESP32. L’horloge redémarre si le fichier est accepté.</p>
+<input id="firmwareFile" type="file" accept=".cwota">
+<button id="installFirmware" type="button">Installer le paquet</button>
+<label id="otaAutoRow" hidden><input id="otaAuto" type="checkbox"> Installer automatiquement les nouvelles versions signées</label>
+<p id="otaVersion" class="muted"></p>
+<p id="otaResult" role="status" aria-live="polite"></p></section>
 </main>
 <script>
 const $=id=>document.getElementById(id);
@@ -233,5 +240,47 @@ $('readLdr').addEventListener('click',async ()=>{
 });
 load();
 setInterval(()=>{if(ready)preview()},15000);
+</script>
+<script>
+(() => {
+ const panel=document.getElementById('firmwareUpdate');
+ if(!panel)return;
+ const input=document.getElementById('firmwareFile'),button=document.getElementById('installFirmware'),feedback=document.getElementById('otaResult');
+ const autoRow=document.getElementById('otaAutoRow'),auto=document.getElementById('otaAuto');
+ fetch('/firmware/status',{cache:'no-store'}).then(async r=>{
+   if(!r.ok)return '';
+   const version=r.headers?.get('X-Pacman-Release');
+   if(version&&/^\d+$/.test(version))document.getElementById('otaVersion').textContent='Version Pac-Man : '+version;
+   return r.text();
+ }).then(v=>{
+   const mode=v.trim();
+   panel.hidden=!['enabled','auto-on','auto-off'].includes(mode);
+   autoRow.hidden=!mode.startsWith('auto-');
+   autoRow.style.display=autoRow.hidden?'none':'';
+   auto.checked=mode==='auto-on';
+ }).catch(()=>{});
+ auto.addEventListener('change',async ()=>{
+   const next=auto.checked;
+   auto.disabled=true;
+   try {
+     const r=await fetch('/firmware/auto?enabled='+(next?'1':'0'),{method:'POST',headers:{'X-Pacman-Update':'1'}});
+     if(!r.ok)throw Error('refus');
+     feedback.textContent=next?'Installation automatique activée.':'Installation automatique désactivée.';
+   } catch(_){auto.checked=!next;feedback.textContent='Réglage non enregistré.';}
+   finally{auto.disabled=false;}
+ });
+ button.addEventListener('click',async ()=>{
+   const file=input.files[0];
+   if(!file || file.size>1310848){feedback.textContent='Choisis un paquet valide, inférieur à 1,25 Mio.';return;}
+   button.disabled=true;
+   feedback.textContent='Vérification et écriture. Ne débranche pas l’horloge.';
+   try{
+     const r=await fetch('/firmware',{method:'POST',headers:{'Content-Type':'application/octet-stream','X-Pacman-Update':'1'},body:file});
+     const details=await r.text();
+     feedback.textContent=details||(r.ok?'Redémarrage demandé.':'Mise à jour refusée.');
+     if(!r.ok)button.disabled=false;
+   }catch(_){feedback.textContent='Connexion interrompue. Vérifie la version dans les réglages avant de réessayer.';button.disabled=false;}
+ });
+})();
 </script></html>
 )CWSETTINGS";

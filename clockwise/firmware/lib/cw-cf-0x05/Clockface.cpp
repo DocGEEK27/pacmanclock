@@ -42,7 +42,7 @@ void Clockface::update()
   if (millis() - lastMillis >= 75) { // Pacman update interval
     if (deathFrame) {
       if (deathFrame < 9) drawPacmanDeath(deathFrame++);
-      else { deathFrame=0; resetActors(); }
+      else { deathFrame=0; resetActors(true); }
       Locator::getDisplay()->drawFastHLine(27,32,10,0xF81F);
       lastMillis=millis();
       return;
@@ -170,11 +170,27 @@ void Clockface::drawPacmanDeath(byte frame) {
   maze_tunnel::paintSprite(Locator::getDisplay(),pacman->getX(),pacman->getY(),bitmap);
 }
 
-void Clockface::resetActors() {
-  maze_tunnel::clearSprite(Locator::getDisplay(),pacman->getX(),pacman->getY());
+void Clockface::resetActors(bool afterCapture) {
+  const int deathX=pacman->getX(), deathY=pacman->getY();
+  maze_tunnel::clearSprite(Locator::getDisplay(),deathX,deathY);
+  int x=32, y=2;
+  Direction direction=Direction::RIGHT;
+  if (afterCapture) {
+    // All four sites are junctions. Rotate sectors, skipping starts near the capture.
+    struct Spawn { int x,y; Direction direction; };
+    static const Spawn sites[]={{17,57,Direction::LEFT},{42,2,Direction::RIGHT},
+                                {42,57,Direction::RIGHT},{17,2,Direction::LEFT}};
+    for (byte attempt=0; attempt<4; ++attempt) {
+      const auto& site=sites[respawnCursor];
+      respawnCursor=(respawnCursor+1)%4;
+      if (abs(deathX-site.x)+abs(deathY-site.y)<25) continue;
+      x=site.x; y=site.y; direction=site.direction;
+      break;
+    }
+  }
   delete pacman;
-  pacman = new Pacman(32, 2);
-  pacman->turn(Direction::RIGHT);
+  pacman = new Pacman(x, y);
+  pacman->turn(direction);
   for (byte i = 0; i < GHOST_COUNT; i++) ghosts[i]->reset();
   drawGhostHouse();
   updateClock(true);

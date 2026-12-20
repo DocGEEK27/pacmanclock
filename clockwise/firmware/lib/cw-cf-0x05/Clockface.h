@@ -37,6 +37,7 @@ class Clockface: public IClockface {
     int lastPeriod = -1;
     int lastClockFields[5] = {-1,-1,-1,-1,-1};
     byte deathFrame=0;
+    byte respawnCursor=0;
     static const byte GHOST_COUNT = 4;
     Ghost* ghosts[GHOST_COUNT] = {nullptr, nullptr, nullptr, nullptr};
 
@@ -121,7 +122,7 @@ class Clockface: public IClockface {
     void reconstructPath(Point start, Point end, Direction& nextMove); // Determine next move from path
     void updateClock(bool force = false);
     void drawGhostHouse();
-    void resetActors();
+    void resetActors(bool afterCapture=false);
     void drawPacmanDeath(byte frame);
     const char* weekDayName(int weekday);
     const char* monthName(int month);

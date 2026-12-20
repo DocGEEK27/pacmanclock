@@ -11,16 +11,25 @@ uint32_t rng=123;
 SerialType Serial;
 extern Pacman* pacman;
 const char* Sprite::name(){return "Sprite";}
-static void run(Clockface& clock){
-  constexpr unsigned minutes=30, framesPerMinute=800;
+static void run(Clockface& clock, unsigned tickMs){
+  constexpr unsigned minutes=30;
+  const unsigned framesPerMinute=60000/tickMs;
   unsigned minutesWithDeath=0, captures=0, eaten[4]={}, completed[4]={};
   unsigned deathsInWindow=0,lastDeath=0;
+  int worstX=-1,worstY=-1;
+  int lastX=-1,lastY=-1; unsigned streak=0,worstStreak=0,lastCapture=0;
   bool prev[4]={};
   for(unsigned i=0;i<minutes*framesPerMinute;++i){
-    virtual_ms+=75;clock.update();
+    virtual_ms+=tickMs;clock.update();
     assert(pacman->getX()>=0&&pacman->getX()<64);
     assert(pacman->getY()>=2&&pacman->getY()<=57);
-    if(clock.deathFrame&&!lastDeath){++captures;++deathsInWindow;}
+    if(clock.deathFrame&&!lastDeath){
+      ++captures;++deathsInWindow;
+      const int x=pacman->getX()/5,y=pacman->getY()/5;
+      streak=(x==lastX&&y==lastY&&i-lastCapture<400)?streak+1:1;
+      if(streak>worstStreak){worstStreak=streak;worstX=x;worstY=y;}
+      lastX=x;lastY=y;lastCapture=i;
+    }
     lastDeath=clock.deathFrame;
     for(unsigned j=0;j<4;++j){
       const auto* g=clock.ghosts[j];
@@ -37,6 +46,10 @@ static void run(Clockface& clock){
   std::printf("minutes=%u captures=%u minutes_avec_capture=%u\n",minutes,captures,minutesWithDeath);
   for(unsigned j=0;j<4;++j)std::printf("fantome=%u mange=%u retour_termine=%u\n",j,eaten[j],completed[j]);
   assert(captures&&minutesWithDeath);
+  std::printf("captures rapprochées sur une même case : %u (case %d,%d)\n",worstStreak,worstX,worstY);
+  std::fflush(stdout);
+  assert(worstStreak<3);
+  assert(eaten[0]+eaten[1]+eaten[2]+eaten[3]>0);
 
 }
 static void verify(Clockface& clock,Adafruit_GFX& display){
@@ -72,11 +85,11 @@ static void verify(Clockface& clock,Adafruit_GFX& display){
   }
   for(int i=0;i<5;++i)for(int j=0;j<5;++j)assert(display.pixels[(pacman->getY()+i)*64+pacX+j]==0);
   virtual_ms+=75;clock.update();
-  assert(!clock.deathFrame&&pacman->getX()==32&&pacman->getY()==2);
+  assert(!clock.deathFrame&&pacman->getX()==17&&pacman->getY()==57);
   std::puts("16 retours forcés dont le tunnel; cage, sortie, invulnérabilité des yeux, 9 images du K.O. et redémarrage validés.");
 }
-int main(int argc,char**){
+int main(int argc,char** argv){
  Adafruit_GFX display;CWDateTime dt;Clockface clock(&display);
  clock.setup(&dt);
- if(argc==1)verify(clock,display);else run(clock);
+ if(argc==1)verify(clock,display);else run(clock,argc>2?std::strtoul(argv[2],nullptr,10):75);
 }
