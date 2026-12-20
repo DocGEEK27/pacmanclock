@@ -31,6 +31,16 @@ Each ghost is rendered as a 5×5 pixel sprite integrated directly into the Clock
 
 ---
 
+## ⚙️ Improved Settings
+
+- The settings page is served by the clock on the local network. It uses no external fonts or styles, so the page works without internet access as long as your device can reach the clock.
+- Choose **Dark**, **Light**, or **System**. The browser remembers the theme without changing the LED display.
+- Set the time to **12 or 24 hours** and the date to **DD/MM or MM/DD** independently of the time zone. The page separates settings that require a restart from those that take effect immediately.
+
+[Dark mode preview](https://github.com/DocGEEK27/pacmanclock/blob/v15-trinity/docs/images/reglages-sombres-lot8.png)
+
+---
+
 ## 📂 Project Structure
 
 
@@ -62,6 +72,18 @@ Quatre fantômes parcourent le labyrinthe dans le style du jeu d’arcade :
 - 🟠 **Orange (Clyde)**
 
 Chaque fantôme est un sprite pixel-art 5×5 intégré au moteur d'affichage Clockwise.
+
+---
+
+## ⚙️ Paramétrage amélioré
+
+- La page est hébergée par l’horloge et accessible sur le réseau local. Elle n’utilise ni polices ni styles externes : pas besoin d’Internet tant que ton appareil peut joindre l’horloge.
+- Choisis le thème **Sombre**, **Clair** ou **Système**. Le navigateur mémorise ton choix sans modifier l’affichage de la matrice.
+- Règle l’heure en **12 ou 24 h** et la date en **JJ/MM ou MM/JJ**, indépendamment du fuseau horaire. La page distingue les réglages immédiats de ceux qui nécessitent un redémarrage.
+
+<img src="https://raw.githubusercontent.com/DocGEEK27/pacmanclock/0a8b3716c4150e476dc3a367083dfdacd3069ecd/docs/images/reglages-sombres-lot8.png" alt="Page locale de réglages de l’horloge en mode sombre" width="740">
+
+*Aperçu de la page en mode sombre, avec des valeurs de démonstration.*
 
 ---
 
