@@ -24,14 +24,14 @@ Cadran Pac-Man pour Clockwise 1.4.3. Ce paquet est cumulatif : il n'est pas néc
 - Heure centrée, date et année sous la cage. Choix 12/24 h (avec AM/PM) et JJ/MM ou MM/JJ depuis la page de réglages.
 - Interface locale avec thèmes Sombre, Clair et Système, sans polices ni styles externes. Le réseau local reste nécessaire. La synchronisation horaire exige un serveur NTP joignable, qui peut être local.
 
-**Vérification :** compilation ESP32, intégrité des binaires et tests du cadran et de la page réussis. L'essai sur la matrice physique reste à faire. Pour une carte dont le partitionnement est inconnu, lire les instructions avant de flasher.
+**Vérification :** compilation ESP32, intégrité des binaires et tests du cadran et de la page réussis. Le lot 8 a été flashé et testé sur la matrice HUB75 64 × 64 d’une ESP32 Trinity : l’horloge et l’affichage démarrent, mais le jeu peut boucler après une capture de Pac-Man. Le lot 8 ne permet pas la mise à jour par Wi-Fi. Pour une carte dont le partitionnement est inconnu, lire les instructions avant de flasher.
 
 ## English
 
 This cumulative build includes four ghosts with different behaviors, a wraparound tunnel and arcade-style capture animations. It centers the time, displays the date and year, and supports day/month or month/day and 12/24-hour time.
 The local settings page offers dark, light and system themes without remote fonts or styles. A local network is still required. Time sync still needs a reachable NTP server, which may be on that network.
 
-The ESP32 build and image checks passed, and the settings page was tested against simulated local responses. The physical LED matrix has not yet been tested.
+The ESP32 build and image checks passed, and the settings page was tested against simulated local responses. Lot 8 was flashed and tested on an ESP32 Trinity with a physical 64 × 64 HUB75 matrix. The clock and display start, but the game can enter a repeated capture loop. Lot 8 does not support Wi-Fi firmware updates.
 
 ## Build
 
