@@ -1,4 +1,4 @@
-# Pac-Man Clock for Clockwise
+# Pac-Man Clock v15 for Clockwise · 4 fantômes / 4 ghosts
 
 **Version Pac-Man 15 (sources)** · ESP32 Trinity (4 Mo) · matrice HUB75 64 × 64.
 
@@ -8,9 +8,9 @@ Cette branche contient le code source, sans binaire personnalisé ni clé de pub
 
 ## Captures · Screenshots
 
-<img src="docs/images/cadran-lot8.png" alt="Cadran Pac-Man 64 × 64 : quatre fantômes, heure 22 h 55, date 19/12 et année 2026" width="420">
+<img src="docs/images/cadran-v15-4-fantomes.png" alt="Cadran Pac-Man v15 : Blinky rouge, Pinky rose, Inky cyan et Clyde orange" width="420">
 
-*Cadran 64 × 64 rendu par le code du lot 8, agrandi sans lissage. / 64 × 64 frame rendered by the lot 8 clockface code and scaled without smoothing.*
+*Rendu du cadran v15 avec les quatre fantômes, agrandi sans lissage. / V15 clockface render with all four ghosts, scaled without smoothing.*
 
 <img src="docs/images/reglages-sombres-lot8.png" alt="Page locale de l’horloge en mode sombre avec réglages d’affichage et aperçu de l’heure" width="740">
 
