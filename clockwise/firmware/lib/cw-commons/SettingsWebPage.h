@@ -24,6 +24,7 @@ button{background:var(--accent);color:var(--accent-ink)} .pending{color:var(--aw
 </style>
 <style>
 fieldset{border:0;padding:0;margin:0;min-width:0} input[type=number]{min-width:0;width:100%;margin:5px 0 3px;padding:9px;border:1px solid var(--line);border-radius:8px;background:var(--surface-alt);color:var(--ink)} .tile label{margin:8px 0}.secondary{background:var(--surface-alt);color:var(--ink);border:1px solid var(--line)}.sensor{margin-top:12px}.period{height:20px;font-size:15px;color:var(--yellow);font-weight:800}.error{color:var(--alert);font-weight:700}
+#otaProgress{display:block;width:min(100%,36rem);height:14px;margin:12px 0 6px;accent-color:var(--accent)}
 #status{position:relative} .toast{position:sticky;bottom:10px;padding:8px;background:var(--panel)}[hidden]{display:none!important}
 </style><main>
 <header class="top"><div><span class="chip" id="firmware">Lecture du firmware…</span><h1>Horloge Pac-Man</h1><p class="muted">Réglages de l’horloge sur le réseau local.</p></div>
@@ -81,7 +82,9 @@ fieldset{border:0;padding:0;margin:0;min-width:0} input[type=number]{min-width:0
 <button id="installFirmware" type="button">Installer le paquet</button>
 <label id="otaAutoRow" hidden><input id="otaAuto" type="checkbox"> Installer automatiquement les nouvelles versions signées</label>
 <p id="otaVersion" class="muted"></p>
-<p id="otaResult" role="status" aria-live="polite"></p></section>
+<progress id="otaProgress" max="100" hidden aria-label="Progression de la mise à jour"></progress>
+<p id="otaResult" role="status" aria-live="polite"></p>
+<p id="otaDetails" class="muted"></p></section>
 </main>
 <script>
 const $=id=>document.getElementById(id);
@@ -269,17 +272,135 @@ setInterval(()=>{if(ready)preview()},15000);
    } catch(_){auto.checked=!next;feedback.textContent='Réglage non enregistré.';}
    finally{auto.disabled=false;}
  });
- button.addEventListener('click',async ()=>{
-   const file=input.files[0];
-   if(!file || file.size>1310848){feedback.textContent='Choisis un paquet valide, inférieur à 1,25 Mio.';return;}
-   button.disabled=true;
-   feedback.textContent='Vérification et écriture. Ne débranche pas l’horloge.';
+ const progress=document.getElementById('otaProgress'), diagnostic=document.getElementById('otaDetails');
+ const phases={
+   header:'Connexion et lecture du paquet…', signature:'Vérification de la signature…',
+   prepare:'Préparation de la partition inactive…', write:'Écriture sur l’horloge',
+   verify:'Vérification finale de l’image…', reboot:'Écriture validée : redémarrage en cours…',
+ };
+ const errors={
+   refused:'Paquet refusé. La version actuelle est conservée.',
+   link_error:'Transfert interrompu. La version actuelle est conservée.',
+   flash_error:'Écriture refusée ou incomplète. La version actuelle est conservée.',
+   busy:'Une autre mise à jour ou une validation de démarrage est déjà en cours.',
+ };
+ const key='pacman-ota-expected-v12';
+ let job=null,busy=false,running=0,last=null,lastReply=0;
+ try{
+   const saved=JSON.parse(sessionStorage.getItem(key)||'null');
+   if(saved&&Number.isInteger(saved.version)&&Date.now()-saved.started<250000)
+     job={version:saved.version,started:saved.started,reply:0,waiting:true,sent:100,observed:true};
+ }catch(_){}
+ const setBar=(n)=>{
+   progress.hidden=false;
+   if(n===null)progress.removeAttribute('value');
+   else progress.value=Math.min(100,Math.max(0,n));
+ };
+ const note=(message)=>{ if(feedback.textContent!==message)feedback.textContent=message; };
+ function end(message,installed=false){
+   note(message);
+   if(installed)setBar(100);else progress.hidden=true;
+   job=null;
+   input.disabled=button.disabled=false;
+   try{ sessionStorage.removeItem(key); }catch(_){}
+ }
+ function applyStatus(v){
+   running=v.release;
+   const versionNode=document.getElementById('otaVersion');
+   versionNode.textContent='Version Pac-Man : '+running;
+   diagnostic.textContent='État : '+v.phase+' · version active '+running+(v.target?' · cible '+v.target:'')+
+     (v.total?' · '+v.written+' / '+v.total+' octets écrits':'')+' · code de démarrage '+v.reset;
+   if(phases[v.phase]){
+     if(job)job.observed=true;
+     input.disabled=button.disabled=true;
+     if(v.target&&!job)job={version:v.target,started:Date.now(),reply:0,waiting:true,sent:100,observed:true};
+     if(v.phase==='write'&&v.total){
+       const pc=Math.min(100,Math.floor(v.written*100/v.total));
+       setBar(pc); note(phases.write+' : '+pc+' %');
+     }else{
+       setBar(null);
+       note(phases[v.phase]);
+     }
+     return;
+   }
+   if(job&&running===job.version){
+     if(v.verified){end('Version '+running+' installée et démarrage confirmé.',true);return;}
+     if(Date.now()-job.started>130000){
+       end('Version '+running+' démarrée, mais validation de démarrage non confirmée.');return;
+     }
+     setBar(null);note('Nouvelle version démarrée. Contrôle du démarrage en cours…');return;
+   }
+   if(job&&job.observed&&errors[v.phase]){
+     end(errors[v.phase]);return;
+   }
+   if(!job){input.disabled=button.disabled=busy;return;}
+   if(job.waiting&&Date.now()-job.started>25000&&!v.trial){
+     end('Installation non confirmée. L’horloge répond en version '+running+'.');
+   }
+ }
+ async function poll(){
+   const control=new AbortController();
+   const timeout=setTimeout(()=>control.abort(),2500);
    try{
-     const r=await fetch('/firmware',{method:'POST',headers:{'Content-Type':'application/octet-stream','X-Pacman-Update':'1'},body:file});
-     const details=await r.text();
-     feedback.textContent=details||(r.ok?'Redémarrage demandé.':'Mise à jour refusée.');
-     if(!r.ok)button.disabled=false;
-   }catch(_){feedback.textContent='Connexion interrompue. Vérifie la version dans les réglages avant de réessayer.';button.disabled=false;}
+     const r=await fetch('/firmware/progress',{cache:'no-store',signal:control.signal});
+     if(!r.ok)throw Error('status');
+     const v=await r.json();
+     if(!Number.isInteger(v.release))throw Error('version');
+     last=v; lastReply=Date.now(); applyStatus(v);
+   }catch(_){
+     if(job&&Date.now()-job.started>250000){
+       end('Impossible de confirmer le démarrage. Ne coupe pas l’alimentation ; vérifie la version à la reconnexion.');
+     }else if(job&&job.waiting){
+       setBar(null); note('Horloge momentanément indisponible. Reconnexion et vérification de la version…');
+     }
+   }finally{
+     clearTimeout(timeout);
+     setTimeout(poll,job?850:2200);
+   }
+ }
+ poll();
+ button.addEventListener('click',async ()=>{
+   if(job||busy||(last&&phases[last.phase]))return;
+   const file=input.files[0];
+   if(!file || file.size<47 || file.size>1310848){note('Choisis un paquet .cwota signé de taille valide.');return;}
+   busy=true;
+   input.disabled=button.disabled=true;
+   try{
+     const header=new DataView(await file.slice(0,12).arrayBuffer());
+     if(header.getUint32(0)!==0x50435731)throw Error('Ce fichier n’est pas un paquet .cwota.');
+     const version=header.getUint32(4,true);
+     if(!version||(running&&version<=running))throw Error('Choisis un paquet plus récent que la version active.');
+     job={version,started:Date.now(),reply:0,waiting:false,sent:0};
+     try{ sessionStorage.setItem(key,JSON.stringify({version,started:job.started})); }catch(_){}
+     const xhr=new XMLHttpRequest();
+     xhr.open('POST','/firmware');
+     xhr.timeout=125000;
+     xhr.setRequestHeader('Content-Type','application/octet-stream');
+     xhr.setRequestHeader('X-Pacman-Update','1');
+     xhr.upload.onprogress=e=>{
+       if(!job||job.version!==version||!e.lengthComputable)return;
+       const pc=Math.floor(100*e.loaded/e.total);
+       job.sent=pc;
+       if(last&&Date.now()-lastReply<3000&&phases[last.phase]&&last.phase!=='header')return;
+       if(pc>=100){setBar(null);note('Fichier envoyé. Vérification et écriture par l’horloge…');}
+       else {setBar(pc);note('Envoi depuis le navigateur : '+pc+' %');}
+     };
+     xhr.onload=()=>{
+       if(!job||job.version!==version)return;
+       job.reply=xhr.status;
+       if(xhr.status!==202){end(xhr.responseText||'Installation refusée (HTTP '+xhr.status+').');return;}
+       job.started=Date.now();
+       job.waiting=true;setBar(null);note('Écriture validée. J’attends le redémarrage de la version '+version+'…');
+     };
+     xhr.onerror=xhr.ontimeout=()=>{
+       if(!job||job.version!==version)return;
+       job.started=Date.now();
+       job.waiting=true; setBar(null);note('Connexion interrompue. Vérification de la version avant toute nouvelle tentative…');
+     };
+     setBar(0);note('Envoi du paquet signé. Ne coupe pas l’alimentation.');
+     xhr.send(file);
+   }catch(e){end(e.message||'Impossible de lire le paquet.');}
+   finally{busy=false;}
  });
 })();
 </script></html>

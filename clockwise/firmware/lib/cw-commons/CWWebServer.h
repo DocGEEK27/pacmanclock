@@ -1,6 +1,10 @@
 #pragma once
 
 #include <WiFi.h>
+#include <new>
+#include <freertos/FreeRTOS.h>
+#include <freertos/task.h>
+#include <esp_system.h>
 #include <CWPreferences.h>
 #include <ezTime.h>
 #include "StatusController.h"
@@ -16,7 +20,13 @@ WiFiServer server(80);
 struct ClockwiseWebServer
 {
   String httpBuffer;
-  bool force_restart;
+  bool force_restart=false;
+  std::atomic<bool> localOtaActive{false};
+  std::atomic<bool> rebootQueued{false};
+  std::atomic<uint32_t> rebootAt{0};
+
+  bool updateBusy() const { return localOtaActive.load() || rebootQueued.load(); }
+  struct UploadWork { ClockwiseWebServer* service; WiFiClient client; };
   const char* HEADER_TEMPLATE_D = "X-%s: %d\r\n";
   const char* HEADER_TEMPLATE_S = "X-%s: %s\r\n";
  
@@ -37,17 +47,20 @@ struct ClockwiseWebServer
     server.stop();
   }
 
+  void serviceRestart() {
+    if (force_restart ||
+        (rebootQueued.load() && int32_t(millis()-rebootAt.load())>=0))
+      StatusController::getInstance()->forceRestart();
+  }
+
   void handleHttpRequest()
   {
-    if (force_restart)
-      StatusController::getInstance()->forceRestart();
-
-
     WiFiClient client = server.available();
     if (client)
     {
       StatusController::getInstance()->blink_led(100, 1);
 
+      bool uploadOwnsSocket=false;
       const uint32_t requestStarted=millis();
       httpBuffer="";
       while (client.connected() && millis()-requestStarted<1500 && httpBuffer.length()<512)
@@ -75,7 +88,10 @@ struct ClockwiseWebServer
               path = path.substring(0, path.indexOf('?'));
             }
 
-            processRequest(client, method, path, key, value);
+            if (method=="POST" && path=="/firmware" && !key.length())
+              uploadOwnsSocket=startLocalUpload(client);
+            else
+              processRequest(client, method, path, key, value);
             httpBuffer = "";
             break;
           }
@@ -85,7 +101,7 @@ struct ClockwiseWebServer
       }
       httpBuffer="";
       delay(1);
-      client.stop();
+      if (!uploadOwnsSocket) client.stop();
     }
   }
 
@@ -115,10 +131,60 @@ struct ClockwiseWebServer
   }
 
   static void otaReply(WiFiClient& client,const char* status,const char* message) {
-    client.printf("HTTP/1.0 %s\r\nContent-Type: text/plain; charset=utf-8\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n%s", status, message);
+    client.printf("HTTP/1.0 %s\r\nContent-Type: text/plain; charset=utf-8\r\nCache-Control: no-store\r\nContent-Length: %u\r\nConnection: close\r\n\r\n%s", status, static_cast<unsigned>(strlen(message)), message);
+  }
+
+  static void uploadEntry(void* arg) {
+    auto* job=static_cast<UploadWork*>(arg);
+    auto* service=job->service;
+    service->uploadFirmware(job->client);
+    job->client.stop();
+    delete job;
+    service->localOtaActive.store(false);
+    vTaskDelete(nullptr);
+  }
+
+  bool startLocalUpload(WiFiClient& client) {
+    if (!cwota::enabled()) { otaReply(client,"503 Service Unavailable","Cle de publication absente"); return false; }
+    if (rebootQueued.load() || cwota::bootScheduled().load() || localOtaActive.exchange(true)) {
+      otaReply(client,"409 Conflict","Une mise a jour est deja en cours."); return false;
+    }
+    auto& p=cwota::progress();
+    p.written.store(0); p.total.store(0); p.target.store(0);
+    p.phase.store(cwota::Phase::Header);
+    auto* job=new(std::nothrow) UploadWork{this,client};
+    if (!job || xTaskCreate(uploadEntry,"pacman_ota",24576,job,1,nullptr)!=pdPASS) {
+      // Keep client alive through the error response. Releasing this copy does not close the socket.
+      delete job;
+      p.phase.store(cwota::Phase::FlashError);
+      localOtaActive.store(false);
+      otaReply(client,"503 Service Unavailable","Memoire insuffisante pour demarrer la mise a jour.");
+      return false;
+    }
+    return true;
+  }
+
+  void progressReply(WiFiClient& client) {
+    const auto& p=cwota::progress();
+    const auto phase=p.phase.load();
+    esp_ota_img_states_t state;
+    const auto* part=esp_ota_get_running_partition();
+    const bool tracked=!localOtaActive.load() && part && esp_ota_get_state_partition(part,&state)==ESP_OK;
+    const bool trial=tracked && (state==ESP_OTA_IMG_NEW || state==ESP_OTA_IMG_PENDING_VERIFY);
+    const bool verified=tracked && state==ESP_OTA_IMG_VALID;
+    client.printf("HTTP/1.0 200 OK\r\nContent-Type: application/json\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n"
+      "{\"phase\":\"%s\",\"release\":%lu,\"target\":%lu,\"written\":%lu,\"total\":%lu,\"trial\":%s,\"verified\":%s,\"reset\":%u}",
+      cwota::phaseName(phase),static_cast<unsigned long>(CW_RELEASE_NUMBER),static_cast<unsigned long>(p.target.load()),
+      static_cast<unsigned long>(p.written.load()),static_cast<unsigned long>(p.total.load()),trial?"true":"false",
+      verified?"true":"false",static_cast<unsigned>(esp_reset_reason()));
   }
 
   void uploadFirmware(WiFiClient& client,int automatic=-1) {
+    auto* progress=automatic<0?&cwota::progress():nullptr;
+    struct EndHeader {
+      cwota::TransferProgress* p;
+      ~EndHeader() { if (p && p->phase.load()==cwota::Phase::Header) p->phase.store(cwota::Phase::Refused); }
+    } header{progress};
     if (!cwota::enabled()) { otaReply(client,"503 Service Unavailable","Cle de publication absente");return; }
     String host,origin,marker,contentType;
     uint32_t size=0;
@@ -144,14 +210,17 @@ struct ClockwiseWebServer
           else otaReply(client,"503 Service Unavailable","Canal automatique indisponible.");
           return;
         }
-        switch (cwota::receive(client,size)) {
+        switch (cwota::receive(client,size,progress)) {
           case cwota::Result::Success:
             otaReply(client,"202 Accepted","Firmware verifie. Redemarrage en cours.");
-            force_restart=true;return;
-          case cwota::Result::Invalid: otaReply(client,"422 Unprocessable Content","Paquet, version ou signature invalide");return;
-          case cwota::Result::Transport: otaReply(client,"408 Request Timeout","Transfert incomplet. Ancienne version conservee.");return;
-          case cwota::Result::Pending: otaReply(client,"409 Conflict","Demarrage precedent encore en verification");return;
-          default: otaReply(client,"500 Internal Server Error","Ecriture non validee");return;
+            cwota::report(progress,cwota::Phase::Reboot);
+            rebootAt.store(millis()+1500);
+            rebootQueued.store(true);
+            return;
+          case cwota::Result::Invalid: cwota::report(progress,cwota::Phase::Refused); otaReply(client,"422 Unprocessable Content","Paquet, version ou signature invalide");return;
+          case cwota::Result::Transport: cwota::report(progress,cwota::Phase::LinkError); otaReply(client,"408 Request Timeout","Transfert incomplet. Ancienne version conservee.");return;
+          case cwota::Result::Pending: cwota::report(progress,cwota::Phase::Busy); otaReply(client,"409 Conflict","Demarrage precedent encore en verification");return;
+          default: cwota::report(progress,cwota::Phase::FlashError); otaReply(client,"500 Internal Server Error","Ecriture non validee");return;
         }
       }
       const int colon=h.indexOf(':');
@@ -189,8 +258,8 @@ struct ClockwiseWebServer
       client.printf("HTTP/1.0 200 OK\r\nContent-Type: text/plain; charset=utf-8\r\nCache-Control: no-store\r\nX-Pacman-Release: %lu\r\nX-Pacman-Image: %s\r\nConnection: close\r\n\r\n%s",
                    static_cast<unsigned long>(CW_RELEASE_NUMBER),cwota::releaseMarker,!cwota::enabled()?"disabled":
                    cwauto::available()?(cwauto::get()?"auto-on":"auto-off"):"enabled");
-    } else if (method == "POST" && path == "/firmware") {
-      uploadFirmware(client);
+    } else if (method == "GET" && path == "/firmware/progress") {
+      progressReply(client);
     } else if (method == "POST" && path == "/firmware/auto" && key=="enabled" && (value=="0" || value=="1")) {
       uploadFirmware(client,value=="1"?1:0);
     } else if (method == "GET" && path == "/get") {
@@ -200,6 +269,7 @@ struct ClockwiseWebServer
         readPin(client, key, value.toInt());
       }
     } else if (method == "POST" && path == "/restart") {
+      if (updateBusy()) { otaReply(client,"409 Conflict","Attends la fin de la mise a jour."); return; }
       client.println("HTTP/1.0 204 No Content");
       client.println();
       force_restart = true;

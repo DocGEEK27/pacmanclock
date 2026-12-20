@@ -2,6 +2,9 @@
 #include "PacmanFlee.h"
 #include "PacmanHunt.h"
 #include "MazeTunnel.h"
+#if defined(ARDUINO_ARCH_ESP32)
+#include <esp_system.h>
+#endif
 #include "ClockArtwork.h"
 
 const int Clockface::MAP_SIZE; // Definition for static member
@@ -19,7 +22,12 @@ Clockface::Clockface(Adafruit_GFX* display) {
 void Clockface::setup(CWDateTime *dateTime) {
   this->_dateTime = dateTime;
   Locator::getDisplay()->setFont(&hourFont);
+#if defined(ARDUINO_ARCH_ESP32)
+  randomSeed(esp_random());
+#else
   randomSeed(dateTime->getMilliseconds() + millis());
+#endif
+  lastPelletAt=millis();
   drawMap();
   drawGhostHouse();
   ghosts[0] = new Ghost(22, 37, 0xF800, 0, ghost_personality::Kind::Blinky);
@@ -38,13 +46,29 @@ void Clockface::update()
     lastMillisSec = millis();
   }
 
+  // A single, low-contrast flash. Never block the clock or network loop.
+  if (roundFlash) {
+    if (millis() - roundFlashStarted >= ROUND_FLASH_MS) {
+      roundFlash=false;
+      restartRound();
+      lastMillis=millis();
+    }
+    return;
+  }
+
   // Pacman
   if (millis() - lastMillis >= 75) { // Pacman update interval
     if (deathFrame) {
       if (deathFrame < 9) drawPacmanDeath(deathFrame++);
-      else { deathFrame=0; resetActors(true); }
+      else { deathFrame=0; resumeAfterCapture(); }
       Locator::getDisplay()->drawFastHLine(27,32,10,0xF81F);
       lastMillis=millis();
+      return;
+    }
+
+    // Recover a round already empty even when no pellet was eaten on this tick.
+    if (!countBlocks(MapBlock::FOOD) && !countBlocks(MapBlock::SUPER_FOOD)) {
+      beginRoundFlash();
       return;
     }
 
@@ -71,16 +95,19 @@ void Clockface::update()
         pacman->setState(Pacman::State::INVENCIBLE);
       }
 
+      const bool atePellet=currentBlockContent==MapBlock::FOOD || currentBlockContent==MapBlock::SUPER_FOOD;
+      if (atePellet) lastPelletAt=millis();
+      if (atePellet && !countBlocks(MapBlock::FOOD) && !countBlocks(MapBlock::SUPER_FOOD)) {
+        beginRoundFlash();
+        return;
+      }
+
       // Decide the next direction using BFS
       // The nextBlk parameter isn't strictly used by the BFS logic itself but kept for compatibility.
       MapBlock nextBlk = nextBlock(); // Determine block in current direction (used in fallback logic)
       directionDecision(nextBlk, (pacman->_direction == Direction::LEFT || pacman->_direction == Direction::RIGHT));
 
 
-      // Check if all food (regular and super) is gone to reset map
-      if (countBlocks(MapBlock::FOOD) == 0 && countBlocks(MapBlock::SUPER_FOOD) == 0) {
-         resetMap();
-      }
     } // end if(fullBlock)
 
     // Update Pacman's position/animation regardless of being on a full block
@@ -101,6 +128,8 @@ void Clockface::update()
         }
       }
     }
+
+    redrawExposedPellets();
 
     // Reset the timer for the next Pacman update cycle
     Locator::getDisplay()->drawFastHLine(27, 32, 10, 0xF81F);
@@ -176,21 +205,38 @@ void Clockface::resetActors(bool afterCapture) {
   int x=32, y=2;
   Direction direction=Direction::RIGHT;
   if (afterCapture) {
-    // All four sites are junctions. Rotate sectors, skipping starts near the capture.
-    struct Spawn { int x,y; Direction direction; };
-    static const Spawn sites[]={{17,57,Direction::LEFT},{42,2,Direction::RIGHT},
-                                {42,57,Direction::RIGHT},{17,2,Direction::LEFT}};
-    for (byte attempt=0; attempt<4; ++attempt) {
-      const auto& site=sites[respawnCursor];
-      respawnCursor=(respawnCursor+1)%4;
-      if (abs(deathX-site.x)+abs(deathY-site.y)<25) continue;
-      x=site.x; y=site.y; direction=site.direction;
-      break;
+    // Randomly select among the best eligible cells, without building a fixed list.
+    constexpr Direction dirs[]={Direction::UP,Direction::DOWN,Direction::LEFT,Direction::RIGHT};
+    constexpr int dr[]={-1,1,0,0}, dc[]={0,0,-1,1};
+    int best=-1, tied=0, chosenRow=-1, chosenCol=-1;
+    for (int r=0;r<MAP_SIZE;++r) for(int c=0;c<MAP_SIZE;++c) {
+      if (!isValid(r,c) || _MAP_CONST[r][c]==MapBlock::GATE) continue;
+      if ((r==0 && c==6) || (r==lastSpawnRow && c==lastSpawnCol)) continue;
+      Direction exits[4];
+      int count=0;
+      for(int q=0;q<4;++q) {
+        const int nr=r+dr[q], nc=maze_tunnel::connectColumn(r,c,c+dc[q]);
+        if(isValid(nr,nc) && _MAP_CONST[nr][nc]!=MapBlock::GATE) exits[count++]=dirs[q];
+      }
+      if (!count) continue;
+      const int xx=2+c*5, yy=2+r*5;
+      const int captureDistance=maze_tunnel::collisionDistance(xx,yy,deathX,deathY)+abs(yy-deathY);
+      if (captureDistance < 5) continue;
+      // The ghosts return to the cage underneath the pink bar.
+      const int cageDistance=abs(xx-32)+abs(yy-37);
+      const int tier=(captureDistance>=20 ? 4 : 0)+(cageDistance>=15 ? 2 : 0)+(count>=2 ? 1 : 0);
+      if (tier<best) continue;
+      if (tier>best) { best=tier; tied=0; }
+      if (random(++tied)!=0) continue;
+      x=xx; y=yy; direction=exits[random(count)];
+      chosenRow=r; chosenCol=c;
     }
+    lastSpawnRow=chosenRow; lastSpawnCol=chosenCol;
   }
   delete pacman;
   pacman = new Pacman(x, y);
   pacman->turn(direction);
+  pacman->init();
   for (byte i = 0; i < GHOST_COUNT; i++) ghosts[i]->reset();
   drawGhostHouse();
   updateClock(true);
@@ -320,7 +366,9 @@ void Clockface::directionDecision(MapBlock nextBlk, bool moving_axis_x) {
     }
 
     // Only released ghosts are threats, and never during invincibility.
-    if (pacman->_state == Pacman::State::MOVING) {
+    // If fleeing stalls pellet progress, aim for a pellet again. Normal
+    // collisions stay enabled; the pursuit cannot loop indefinitely.
+    if (pacman->_state == Pacman::State::MOVING && millis()-lastPelletAt<CHASE_LIMIT_MS) {
         pacman_flee::Cell threats[GHOST_COUNT];
         unsigned count = 0;
         for (byte i = 0; i < GHOST_COUNT; ++i) {
@@ -378,9 +426,61 @@ void Clockface::directionDecision(MapBlock nextBlk, bool moving_axis_x) {
 }
 
 
+void Clockface::beginRoundFlash() {
+  roundFlash=true;
+  roundFlashStarted=millis();
+  Locator::getDisplay()->fillRect(0,0,64,64,0x2969);
+  updateClock(true);
+}
+
+void Clockface::resumeAfterCapture() {
+  // A capture resets the actors, not the current round or pellet timers.
+  // Paint from the existing map to clear stale sprites without restoring pellets.
+  resetActors(true);
+  redrawPlayfield();
+  pacman->init();
+}
+
+void Clockface::restartRound() {
+  // Reset the logical map and background after clearing the old actors.
+  resetActors(true);
+  resetMap();
+  pacman->init();
+  lastPelletAt=millis();
+}
+
+// Sprite erasure paints black. Restore unconsumed pellets as soon as
+// the moving sprites leave them, without painting over a sprite.
+void Clockface::redrawExposedPellets() {
+  auto* d=Locator::getDisplay();
+  const auto covers=[](int x,int y,int sx,int sy) {
+    if (y<sy || y>=sy+5) return false;
+    return (x>=sx && x<sx+5) ||
+           (sy==maze_tunnel::Y && x+64>=sx && x+64<sx+5);
+  };
+  for(int r=0;r<MAP_SIZE;++r) for(int c=0;c<MAP_SIZE;++c) {
+    const auto block=_MAP[r][c];
+    if(block!=MapBlock::FOOD && block!=MapBlock::SUPER_FOOD) continue;
+    const bool power=block==MapBlock::SUPER_FOOD;
+    for(int y=r*5+(power?3:4); y<=r*5+(power?5:4);++y)
+      for(int x=c*5+3; x<=c*5+5;++x) {
+        if(covers(x,y,pacman->getX(),pacman->getY())) continue;
+        bool covered=false;
+        for(auto* g:ghosts) {
+          if(g && covers(x,y,g->getX(),g->getY())) { covered=true; break; }
+        }
+        if(!covered) d->drawPixel(x,y,power?0xFBE0:0xB58C);
+      }
+  }
+}
+
 void Clockface::resetMap() {
 
   memcpy( _MAP, _MAP_CONST, sizeof(_MAP_CONST) );
+  redrawPlayfield();
+}
+
+void Clockface::redrawPlayfield() {
   drawMap();
   drawGhostHouse();
   updateClock(true);

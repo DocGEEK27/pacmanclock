@@ -83,7 +83,7 @@ void Pacman::setState(State state) {
 
   if (state == INVENCIBLE) {
     invencibleTimeout = millis();
-    randomSeed(millis());
+    // Keep the game RNG seeded once; power pellets do not restart its sequence.
   }
 
   _state = state;

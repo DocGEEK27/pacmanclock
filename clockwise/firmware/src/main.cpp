@@ -1,4 +1,5 @@
 #include <Arduino.h>
+#include <algorithm>
 #include <esp_ota_ops.h>
 #include <esp_timer.h>
 #include <ESP32-HUB75-MatrixPanel-I2S-DMA.h>
@@ -45,7 +46,8 @@ static void startOtaTrial() {
 }
 
 static void confirmOtaTrial() {
-  if (!otaTrial || !matrixReady || !wifi.isConnected()) return;
+  if (!otaTrial) return;
+  if (!matrixReady || !wifi.isConnected()) { firstHealthyAt=0; return; }
   if (!firstHealthyAt) firstHealthyAt=millis();
   if (millis()-firstHealthyAt<5000) return;
   if (esp_ota_mark_app_valid_cancel_rollback()==ESP_OK) {
@@ -180,8 +182,31 @@ void setup()
   }
 }
 
+static void paintOtaProgress() {
+  const auto& p=cwota::progress();
+  const auto phase=p.phase.load();
+  const bool active=phase==cwota::Phase::Header || phase==cwota::Phase::Signature ||
+      phase==cwota::Phase::Prepare || phase==cwota::Phase::Write ||
+      phase==cwota::Phase::Verify || phase==cwota::Phase::Reboot;
+  static bool wasActive=false;
+  static uint32_t lastDraw=0;
+  if(!matrixReady || (!active && !wasActive)) return;
+  if(active && millis()-lastDraw<100) return;
+  lastDraw=millis();
+  const uint32_t total=p.total.load(), done=p.written.load();
+  dma_display->fillRect(2,62,60,2,0x0016);
+  if(active && phase==cwota::Phase::Write && total)
+    dma_display->fillRect(2,62,std::min<uint32_t>(60,60*done/total),2,0xFE40);
+  else if(active && phase==cwota::Phase::Reboot)
+    dma_display->fillRect(2,62,60,2,0xC7BF);
+  else if(active)
+    dma_display->fillRect(2+(lastDraw/90)%54,62,7,2,0xFE40);
+  wasActive=active;
+}
+
 void loop()
 {
+  ClockwiseWebServer::getInstance()->serviceRestart();
   wifi.handleImprovWiFi();
 
   if (wifi.isConnected())
@@ -193,9 +218,10 @@ void loop()
   if (wifi.connectionSucessfulOnce)
   {
     clockface->update();
+    paintOtaProgress();
     confirmOtaTrial();
   }
 
   automaticBrightControl();
-  if (!otaTrial) cwauto::tick();
+  if (!otaTrial && !ClockwiseWebServer::getInstance()->updateBusy()) cwauto::tick();
 }

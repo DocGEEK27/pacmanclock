@@ -37,7 +37,12 @@ class Clockface: public IClockface {
     int lastPeriod = -1;
     int lastClockFields[5] = {-1,-1,-1,-1,-1};
     byte deathFrame=0;
-    byte respawnCursor=0;
+    int lastSpawnRow=-1, lastSpawnCol=-1;
+    bool roundFlash=false;
+    unsigned long roundFlashStarted=0;
+    unsigned long lastPelletAt=0;
+    static constexpr unsigned long CHASE_LIMIT_MS=4500;
+    static constexpr unsigned long ROUND_FLASH_MS=220;
     static const byte GHOST_COUNT = 4;
     Ghost* ghosts[GHOST_COUNT] = {nullptr, nullptr, nullptr, nullptr};
 
@@ -115,6 +120,11 @@ class Clockface: public IClockface {
     int countBlocks(Clockface::MapBlock elem);
     bool contains(int v, const int* values);
     void resetMap();
+    void beginRoundFlash();
+    void restartRound();
+    void resumeAfterCapture();
+    void redrawPlayfield();
+    void redrawExposedPellets();
     void directionDecision(MapBlock nextBlk, bool moving_axis_x);
     bool isValid(int r, int c); // Check if a cell is valid for BFS traversal
     bool isTarget(int r, int c); // Check if a cell contains food/superfood

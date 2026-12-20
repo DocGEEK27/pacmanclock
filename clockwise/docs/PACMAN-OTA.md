@@ -1,4 +1,4 @@
-# Mise à jour Pac-Man sur Trinity (fonction expérimentale)
+# Mise à jour Pac-Man sur Trinity (expérimentale)
 
 La Trinity du lot 8 a deux partitions applicatives de 0x140000 octets, plus
 otadata. Le firmware lot 8 mesurait 999 248 octets. L'installation initiale
@@ -48,15 +48,17 @@ Le premier flash USB n'est pas une OTA et ne constitue pas un essai du
 retour arrière. Il faut une installation A connue bonne et B dans l'autre
 partition.
 
-Le 20 décembre 2026, la v9 a démarré sur la carte après flash USB et la
-page locale a affiché sa version. L’essai signé v9 → v10 n’a pas abouti :
-la connexion a été interrompue, puis la page rechargée indiquait v9.
-On ne sait pas encore si l’échec a eu lieu avant ou après le redémarrage.
-La validation sur la carte et un indicateur d’avancement restent à faire.
-
-Avant de déclarer l’OTA prête : réussir une mise à jour B signée ;
-vérifier le refus des paquets corrompus, de mauvaise cible/clé ou d’ancienne
-version et gérer les coupures pendant le transfert ; vérifier que le processus reste
+Avant de livrer : relever versions et réglages après USB ; tester une
+mise à jour B signée ; refuser paquet corrompu, mauvaise cible/clé, ancienne
+version et coupure pendant le transfert ; vérifier que le processus reste
 sur A dans ces cas. Puis tester une B qui ne valide pas sa santé, vérifier
 le retour à A et les réglages. Essayer à la fois réseau local sans Internet
 et le canal prévu, en gardant l'automatique désactivé sur le premier boot.
+
+### État sur Trinity
+Le 20 décembre 2026, la v15 a été testée après flash USB sur la Trinity.
+Le suivi de progression figure dans le code, mais l’installation Wi-Fi
+et le retour arrière automatique ne sont pas validés sur le matériel.
+L’essai v9 → v10 avait échoué et la page rechargée affichait toujours v9.
+En v15, fermer la page locale de réglages après usage supprime les pauses
+du jeu dues à ses actualisations périodiques ; ce n’est pas un correctif firmware.

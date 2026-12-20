@@ -5,12 +5,14 @@
 #include <Arduino.h>
 #include <WiFi.h>
 #include <atomic>
+#include <memory>
+#include <new>
 #include <esp_ota_ops.h>
 #include <mbedtls/md.h>
 #include <mbedtls/pk.h>
 
 #ifndef CW_RELEASE_NUMBER
-#define CW_RELEASE_NUMBER 9
+#define CW_RELEASE_NUMBER 15
 #endif
 
 #if __has_include("PacManReleaseKey.h")
@@ -79,7 +81,25 @@ struct WriterGuard {
   ~WriterGuard(){if(owned)writerLock().clear(std::memory_order_release);}
 };
 
-inline Result receive(WiFiClient& client,uint32_t total) {
+enum class Phase:uint8_t { Idle, Header, Signature, Prepare, Write, Verify, Reboot, Refused, LinkError, FlashError, Busy };
+struct TransferProgress {
+  std::atomic<Phase> phase{Phase::Idle};
+  std::atomic<uint32_t> written{0}, total{0}, target{0};
+};
+inline TransferProgress& progress() { static TransferProgress s; return s; }
+inline const char* phaseName(Phase p) {
+  switch(p) {
+    case Phase::Header:return "header"; case Phase::Signature:return "signature";
+    case Phase::Prepare:return "prepare"; case Phase::Write:return "write";
+    case Phase::Verify:return "verify"; case Phase::Reboot:return "reboot";
+    case Phase::Refused:return "refused"; case Phase::LinkError:return "link_error";
+    case Phase::FlashError:return "flash_error"; case Phase::Busy:return "busy";
+    default:return "idle";
+  }
+}
+inline void report(TransferProgress* p,Phase where) { if(p)p->phase.store(where); }
+
+inline Result receive(WiFiClient& client,uint32_t total,TransferProgress* progress=nullptr) {
   if (!enabled()) return Result::Disabled;
   if (total<manifestSize+3 || total>maximumPackage) return Result::Invalid;
   const uint32_t start=millis();
@@ -94,7 +114,12 @@ inline Result receive(WiFiClient& client,uint32_t total) {
       || total!=manifestSize+sizeof(sigSize)+length+firmwareSize) return Result::Invalid;
   if (!exact(client,signature,length,start)) return Result::Transport;
   // Authenticate release metadata before opening the inactive slot for writing.
+  report(progress,Phase::Signature);
   if (!verifiesManifest(manifest,signature,length)) return Result::Invalid;
+  if (progress) {
+    progress->target.store(version);
+    progress->total.store(firmwareSize);
+  }
 
   WriterGuard writer;
   if (!writer.owned || bootScheduled().load()) return Result::Pending;
@@ -104,24 +129,37 @@ inline Result receive(WiFiClient& client,uint32_t total) {
   esp_ota_img_states_t state;
   if (esp_ota_get_state_partition(running,&state)==ESP_OK && state==ESP_OTA_IMG_PENDING_VERIFY)
     return Result::Pending;
+  static constexpr size_t blockSize=4096;
+  std::unique_ptr<uint8_t[]> buffer(new(std::nothrow) uint8_t[blockSize]);
+  if(!buffer) return Result::Storage;
   esp_ota_handle_t handle;
+  report(progress,Phase::Prepare);
+#if defined(OTA_WITH_SEQUENTIAL_WRITES)
+  if (esp_ota_begin(next,OTA_WITH_SEQUENTIAL_WRITES,&handle)!=ESP_OK) return Result::Storage;
+#else
   if (esp_ota_begin(next,firmwareSize,&handle)!=ESP_OK) return Result::Storage;
-  uint8_t buffer[1024],digest[32];
+#endif
+  uint8_t digest[32];
   mbedtls_md_context_t hash;
   mbedtls_md_init(&hash);
   auto result=Result::Success;
   const auto* md=mbedtls_md_info_from_type(MBEDTLS_MD_SHA256);
   if (!md || mbedtls_md_setup(&hash,md,0)!=0 || mbedtls_md_starts(&hash)!=0)
     result=Result::Storage;
+  report(progress,Phase::Write);
   for (uint32_t remaining=firmwareSize;result==Result::Success && remaining;) {
-    const size_t n=remaining<sizeof(buffer)?remaining:sizeof(buffer);
-    if (!exact(client,buffer,n,start)) { result=Result::Transport;break; }
-    if (mbedtls_md_update(&hash,buffer,n)!=0 || esp_ota_write(handle,buffer,n)!=ESP_OK) {
+    const size_t n=remaining<blockSize?remaining:blockSize;
+    if (!exact(client,buffer.get(),n,start)) { result=Result::Transport;break; }
+    if (mbedtls_md_update(&hash,buffer.get(),n)!=0 || esp_ota_write(handle,buffer.get(),n)!=ESP_OK) {
       result=Result::Storage;break;
     }
     remaining-=n;
+    if (progress) progress->written.store(firmwareSize-remaining);
+    // Allow Wi-Fi, display and idle/watchdog tasks to run between sectors.
+    delay(1);
   }
   if (result==Result::Success) {
+    report(progress,Phase::Verify);
     if (mbedtls_md_finish(&hash,digest)!=0) result=Result::Storage;
     else if (memcmp(digest,manifest+12,sizeof(digest))) result=Result::Invalid;
   }

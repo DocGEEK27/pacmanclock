@@ -15,12 +15,21 @@ static void run(Clockface& clock, unsigned tickMs){
   constexpr unsigned minutes=30;
   const unsigned framesPerMinute=60000/tickMs;
   unsigned minutesWithDeath=0, captures=0, eaten[4]={}, completed[4]={};
-  unsigned deathsInWindow=0,lastDeath=0;
+  unsigned deathsInWindow=0,lastDeath=0,rounds=0;
+  int previousSpawnX=-1,previousSpawnY=-1;
   int worstX=-1,worstY=-1;
   int lastX=-1,lastY=-1; unsigned streak=0,worstStreak=0,lastCapture=0;
   bool prev[4]={};
   for(unsigned i=0;i<minutes*framesPerMinute;++i){
+    const bool wasFlashing=clock.roundFlash;
     virtual_ms+=tickMs;clock.update();
+    if(wasFlashing&&!clock.roundFlash) ++rounds;
+    if((lastDeath&&!clock.deathFrame)||(wasFlashing&&!clock.roundFlash)){
+      const int x=pacman->getX(), y=pacman->getY();
+      assert(x!=32||y!=2);
+      assert(x!=previousSpawnX||y!=previousSpawnY);
+      previousSpawnX=x; previousSpawnY=y;
+    }
     assert(pacman->getX()>=0&&pacman->getX()<64);
     assert(pacman->getY()>=2&&pacman->getY()<=57);
     if(clock.deathFrame&&!lastDeath){
@@ -48,7 +57,11 @@ static void run(Clockface& clock, unsigned tickMs){
   assert(captures&&minutesWithDeath);
   std::printf("captures rapprochées sur une même case : %u (case %d,%d)\n",worstStreak,worstX,worstY);
   std::fflush(stdout);
+  // A short streak of captures in a corridor can happen legitimately.
+  // Detect persistent loops separately from the exact respawn assertions.
   assert(worstStreak<3);
+  assert(rounds>0);
+  std::printf("manches complètes observées : %u\n", rounds);
   assert(eaten[0]+eaten[1]+eaten[2]+eaten[3]>0);
 
 }
@@ -85,11 +98,43 @@ static void verify(Clockface& clock,Adafruit_GFX& display){
   }
   for(int i=0;i<5;++i)for(int j=0;j<5;++j)assert(display.pixels[(pacman->getY()+i)*64+pacX+j]==0);
   virtual_ms+=75;clock.update();
-  assert(!clock.deathFrame&&pacman->getX()==17&&pacman->getY()==57);
+  assert(!clock.deathFrame);
+  bool seen[12][12]={};
+  unsigned distinct=0;
+  int prevX=-1, prevY=-1;
+  for(unsigned k=0;k<256;++k){
+    pacman->_x=52; pacman->_y=2;
+    clock.resetActors(true);
+    int x=pacman->getX(), y=pacman->getY();
+    assert((x-2)%5==0&&(y-2)%5==0&&x>=2&&x<=57&&y>=2&&y<=57);
+    int r=(y-2)/5,c=(x-2)/5;
+    assert(clock.isValid(r,c)&&clock._MAP_CONST[r][c]!=Clockface::GATE);
+    assert(x!=32||y!=2);
+    assert(x!=prevX||y!=prevY);
+    assert(abs(x-52)+abs(y-2)>=20);
+    assert(clock.nextBlock()!=Clockface::WALL&&clock.nextBlock()!=Clockface::CLOCK&&clock.nextBlock()!=Clockface::OUT_OF_MAP);
+    prevX=x; prevY=y;
+    if(!seen[r][c]){seen[r][c]=true;++distinct;}
+  }
+  std::printf("Réapparition : %u cases distinctes en 256 essais.\n",distinct);
+  assert(distinct>=12);
+  for(unsigned r=0;r<12;++r)for(unsigned c=0;c<12;++c)
+    if(clock.isTarget(r,c)) clock._MAP[r][c]=Clockface::EMPTY;
+  clock._MAP[0][0]=Clockface::FOOD;
+  pacman->_x=2;pacman->_y=2;pacman->turn(RIGHT);
+  virtual_ms+=75;clock.update();
+  assert(clock.roundFlash&&display.pixels[0]==0x2969);
+  assert(clock.countBlocks(Clockface::FOOD)==0);
+  virtual_ms+=219;clock.update();
+  assert(clock.roundFlash);
+  virtual_ms+=1;clock.update();
+  assert(!clock.roundFlash&&display.pixels[0]!=0x2969);
+  assert(clock.countBlocks(Clockface::FOOD)>0&&clock.countBlocks(Clockface::SUPER_FOOD)==4);
+  std::puts("Dernière pastille : contraste immédiat, 220 ms, puis manche relancée.");
   std::puts("16 retours forcés dont le tunnel; cage, sortie, invulnérabilité des yeux, 9 images du K.O. et redémarrage validés.");
 }
 int main(int argc,char** argv){
  Adafruit_GFX display;CWDateTime dt;Clockface clock(&display);
  clock.setup(&dt);
- if(argc==1)verify(clock,display);else run(clock,argc>2?std::strtoul(argv[2],nullptr,10):75);
+ if(argc==1)verify(clock,display);else { if(argc>3)rng=std::strtoul(argv[3],nullptr,10); run(clock,argc>2?std::strtoul(argv[2],nullptr,10):75); }
 }
