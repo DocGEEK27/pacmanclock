@@ -36,6 +36,14 @@ Version 15 preserves the current maze and its remaining pellets after Pac-Man is
 
 USB flashing and the gameplay fixes were checked on a physical Trinity. ESP32 compilation and eight hours of simulation passed (1,285 captures and 421 completed rounds). Leaving the settings page open can briefly pause the animation every 2–3 seconds; close it when done. On-device Wi-Fi installation and rollback have not been validated.
 
+### Improved Settings
+
+- The settings page is served by the clock on the local network. It uses no external fonts or styles, so the page works without internet access as long as your device can reach the clock.
+- Choose **Dark**, **Light**, or **System**. The browser remembers the theme without changing the LED display.
+- Set the time to **12 or 24 hours** and the date to **DD/MM or MM/DD** independently of the time zone. The page separates settings that require a restart from those that take effect immediately.
+
+[Dark mode preview](docs/images/reglages-sombres-lot8.png)
+
 ## Build
 
 Open `clockwise/firmware` in PlatformIO. Target: `esp32dev`; firmware name: `PacMan`. The public build disables OTA unless its builder provides their own public verification key.
